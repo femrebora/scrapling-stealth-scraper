@@ -84,3 +84,23 @@ def clean_text(raw: str) -> str:
         prev = line
 
     return "\n".join(lines)
+
+
+def extract_text(page) -> str:
+    """Extract clean readable text from a Scrapling page object."""
+    lines = page.css("body ::text").getall()
+    if not lines:
+        lines = page.css("body::text").getall()
+    return clean_text("\n".join(lines))
+
+
+def extract_html(page) -> str:
+    """Extract full rendered HTML from a Scrapling page object."""
+    html = page.css("html").get()
+    if html:
+        return html.strip()
+    # Fallback: use raw content
+    try:
+        return getattr(page, "content", str(page))
+    except Exception:
+        return str(page)

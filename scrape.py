@@ -18,6 +18,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 try:
@@ -53,9 +54,16 @@ def safe_filename(url: str, extension: str) -> str:
     """Generate a safe filename from a URL.
 
     Example: 'https://example.com/foo/bar' -> 'example.com_foo_bar_20260616_143022.txt'
+
+    The slug is truncated to avoid exceeding filesystem limits (target: safe for
+    most filesystems with ≤255 byte names).
     """
     parsed = urlparse(url)
-    domain = parsed.hostname.replace("www.", "") if parsed.hostname else "unknown-domain"
+    domain = (
+        re.sub(r"^(www\.)+", "", parsed.hostname)
+        if parsed.hostname
+        else "unknown-domain"
+    )
     path = parsed.path.strip("/") or "home"
     query = parsed.query
 
@@ -65,7 +73,13 @@ def safe_filename(url: str, extension: str) -> str:
 
     raw = raw.lower()
     raw = re.sub(r"[^a-z0-9._-]+", "_", raw).strip("_")
+
+    # Truncate slug so timestamp + dot + extension still fit comfortably
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    max_slug_len = 200 - len(timestamp) - len(extension) - 2  # _ and . separators
+    if len(raw) > max_slug_len:
+        raw = raw[:max_slug_len].rstrip("_-.")
+
     return f"{raw}_{timestamp}.{extension}"
 
 
@@ -86,7 +100,7 @@ def clean_text(raw: str) -> str:
     return "\n".join(lines)
 
 
-def extract_text(page) -> str:
+def extract_text(page: Any) -> str:
     """Extract clean readable text from a Scrapling page object."""
     lines = page.css("body ::text").getall()
     if not lines:
@@ -94,7 +108,7 @@ def extract_text(page) -> str:
     return clean_text("\n".join(lines))
 
 
-def extract_html(page) -> str:
+def extract_html(page: Any) -> str:
     """Extract full rendered HTML from a Scrapling page object."""
     html = page.css("html").get()
     if html:
@@ -133,7 +147,7 @@ def _save_markdown(
     status: int | None,
     title: str,
     text: str,
-    metadata: dict,
+    metadata: dict[str, Any],
     elapsed: float,
 ) -> None:
     """Save content as Markdown with metadata header."""
@@ -170,7 +184,7 @@ def _save_html(output_dir: Path, url: str, html: str) -> None:
         print(f"  ERROR writing {path}: {exc}", file=sys.stderr)
 
 
-def _save_json(output_dir: Path, url: str, text: str, metadata: dict) -> None:
+def _save_json(output_dir: Path, url: str, text: str, metadata: dict[str, Any]) -> None:
     """Save structured data as JSON."""
     path = output_dir / safe_filename(url, "json")
     payload: dict = {**metadata, "text": text}
@@ -205,6 +219,8 @@ def main() -> int:
     output_dir = Path(OUTPUT_DIR)
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    scraped_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
     print(f"Scraping: {TARGET_URL}")
     started = time.time()
 
@@ -233,6 +249,14 @@ def main() -> int:
         return 1
 
     # ---- Extract ----
+    if page is None:
+        elapsed = time.time() - started
+        print(
+            f"\nFAILED after {elapsed:.1f}s: fetch returned None — request may have been blocked.",
+            file=sys.stderr,
+        )
+        return 1
+
     elapsed = time.time() - started
     status = getattr(page, "status", None)
     final_url = getattr(page, "url", TARGET_URL)
@@ -259,7 +283,7 @@ def main() -> int:
         "final_url": final_url,
         "status": status,
         "title": title,
-        "scraped_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "scraped_at": scraped_at,
         "elapsed_seconds": round(elapsed, 2),
         "content_length": len(text_content),
     }

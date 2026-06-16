@@ -160,8 +160,11 @@ def read_urls(path: Path) -> list[str]:
 def safe_filename(url: str, suffix: str, extension: str) -> str:
     parsed = urlparse(url)
 
-    domain = parsed.netloc.strip() or "unknown-domain"
-    domain = domain.replace("www.", "")
+    domain = (
+        re.sub(r"^(www\.)+", "", parsed.hostname)
+        if parsed.hostname
+        else "unknown-domain"
+    )
 
     path = parsed.path.strip("/")
     if not path:
@@ -177,6 +180,11 @@ def safe_filename(url: str, suffix: str, extension: str) -> str:
     raw = raw.strip("_")
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    # Truncate slug so timestamp + suffix + dot + extension fit
+    max_slug_len = 200 - len(timestamp) - len(suffix) - len(extension) - 4
+    if len(raw) > max_slug_len:
+        raw = raw[:max_slug_len].rstrip("_-.")
+
     return f"{raw}_{suffix}_{timestamp}.{extension}"
 
 

@@ -2,8 +2,6 @@
 import sys
 from pathlib import Path
 
-import pytest
-
 # Ensure we can import the helpers from scrape.py
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -64,3 +62,63 @@ def test_clean_text_all_unique():
     raw = "line one\nline two\nline three"
     result = clean_text(raw)
     assert result == "line one\nline two\nline three"
+
+
+# ----------------------------------------------------------------
+# Edge-case tests for safe_filename (bug fixes)
+# ----------------------------------------------------------------
+
+def test_safe_filename_www_prefix_only():
+    """www. is stripped only when it is a prefix, not mid-domain."""
+    from scrape import safe_filename
+
+    result = safe_filename("https://www.example.com/page", "txt")
+    assert "www.example.com" not in result
+    assert "example.com_page_" in result
+
+    # www. in the middle of the domain must be preserved
+    result2 = safe_filename("https://mywww.example.com/page", "txt")
+    assert "mywww" in result2
+
+
+def test_safe_filename_double_www_prefix():
+    """Multiple www. prefixes (www.www.example.com) are all stripped."""
+    from scrape import safe_filename
+
+    result = safe_filename("https://www.www.example.com/page", "txt")
+    assert "www." not in result.split("_")[0]
+
+
+def test_safe_filename_port_stripped():
+    """Port numbers are stripped from the domain."""
+    from scrape import safe_filename
+
+    result = safe_filename("https://example.com:8080/page", "txt")
+    assert ":8080" not in result
+    assert "example.com_page_" in result
+
+
+def test_safe_filename_long_url_truncated():
+    """Very long URLs produce filenames that don't exceed safe limits."""
+    from scrape import safe_filename
+
+    long_path = "a" * 350
+    result = safe_filename(f"https://example.com/{long_path}", "txt")
+    # timestamp(17) + dot(1) + ext(3) = 21; 200-21 = 179 max slug
+    assert len(result) <= 200, f"Filename too long: {len(result)} chars"
+
+
+def test_safe_filename_no_scheme():
+    """URLs without a scheme produce a usable filename."""
+    from scrape import safe_filename
+
+    result = safe_filename("example.com/page", "txt")
+    assert result.startswith("unknown-domain_example.com_page_")
+    assert result.endswith(".txt")
+
+
+def test_clean_text_none_input():
+    """None input produces empty string."""
+    from scrape import clean_text
+
+    assert clean_text(None) == ""

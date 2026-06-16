@@ -20,7 +20,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from scrapling.fetchers import StealthySession
+try:
+    from scrapling.fetchers import StealthySession
+except ImportError:  # pragma: no cover — scrapling not installed in dev
+    StealthySession = None  # type: ignore[assignment]
 
 
 # ============================================================
@@ -52,7 +55,7 @@ def safe_filename(url: str, extension: str) -> str:
     Example: 'https://example.com/foo/bar' -> 'example.com_foo_bar_20260616_143022.txt'
     """
     parsed = urlparse(url)
-    domain = parsed.netloc.replace("www.", "") or "unknown-domain"
+    domain = parsed.hostname.replace("www.", "") if parsed.hostname else "unknown-domain"
     path = parsed.path.strip("/") or "home"
     query = parsed.query
 
@@ -68,6 +71,8 @@ def safe_filename(url: str, extension: str) -> str:
 
 def clean_text(raw: str) -> str:
     """Clean extracted text: normalize whitespace, remove consecutive duplicates."""
+    if raw is None:
+        return ""
     lines: list[str] = []
     prev = ""
 

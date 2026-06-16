@@ -65,7 +65,7 @@ def safe_filename(url: str, extension: str) -> str:
 
     raw = raw.lower()
     raw = re.sub(r"[^a-z0-9._-]+", "_", raw).strip("_")
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     return f"{raw}_{timestamp}.{extension}"
 
 

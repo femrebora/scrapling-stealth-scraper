@@ -112,6 +112,14 @@ def extract_html(page) -> str:
 
 def main() -> int:
     """Scrape TARGET_URL and save output in all enabled formats."""
+    # Validate environment
+    if StealthySession is None:
+        print(
+            "ERROR: scrapling is not installed. Run: pip install scrapling[all]",
+            file=sys.stderr,
+        )
+        return 1
+
     # Validate URL
     if not TARGET_URL or TARGET_URL == "https://example.com":
         print("ERROR: Set TARGET_URL at the top of the script.", file=sys.stderr)

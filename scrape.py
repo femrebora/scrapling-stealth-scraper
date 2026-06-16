@@ -99,11 +99,88 @@ def extract_html(page) -> str:
     html = page.css("html").get()
     if html:
         return html.strip()
-    # Fallback: use raw content
+    # Fallback: raw bytes content
+    content = getattr(page, "content", None)
+    if content is not None:
+        return content.decode("utf-8") if isinstance(content, bytes) else str(content)
+    return ""
+
+
+def _save_text(
+    output_dir: Path,
+    url: str,
+    final_url: str,
+    status: int | None,
+    title: str,
+    text: str,
+) -> None:
+    """Save extracted text to a .txt file."""
+    path = output_dir / safe_filename(url, "txt")
     try:
-        return getattr(page, "content", str(page))
-    except Exception:
-        return str(page)
+        path.write_text(
+            f"URL: {url}\nFINAL_URL: {final_url}\nSTATUS: {status}\nTITLE: {title}\n\n{text}",
+            encoding="utf-8",
+        )
+        print(f"  Saved: {path}")
+    except OSError as exc:
+        print(f"  ERROR writing {path}: {exc}", file=sys.stderr)
+
+
+def _save_markdown(
+    output_dir: Path,
+    url: str,
+    final_url: str,
+    status: int | None,
+    title: str,
+    text: str,
+    metadata: dict,
+    elapsed: float,
+) -> None:
+    """Save content as Markdown with metadata header."""
+    path = output_dir / safe_filename(url, "md")
+    md = [
+        f"# {title or url}",
+        "",
+        "| Key | Value |",
+        "|-----|-------|",
+        f"| Source URL | {url} |",
+        f"| Final URL | {final_url} |",
+        f"| Status | {status} |",
+        f"| Scraped at | {metadata['scraped_at']} |",
+        f"| Elapsed | {elapsed:.1f}s |",
+        "",
+        "## Content",
+        "",
+        text,
+    ]
+    try:
+        path.write_text("\n".join(md), encoding="utf-8")
+        print(f"  Saved: {path}")
+    except OSError as exc:
+        print(f"  ERROR writing {path}: {exc}", file=sys.stderr)
+
+
+def _save_html(output_dir: Path, url: str, html: str) -> None:
+    """Save full rendered HTML."""
+    path = output_dir / safe_filename(url, "html")
+    try:
+        path.write_text(html, encoding="utf-8")
+        print(f"  Saved: {path}")
+    except OSError as exc:
+        print(f"  ERROR writing {path}: {exc}", file=sys.stderr)
+
+
+def _save_json(output_dir: Path, url: str, text: str, metadata: dict) -> None:
+    """Save structured data as JSON."""
+    path = output_dir / safe_filename(url, "json")
+    payload: dict = {**metadata, "text": text}
+    try:
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        print(f"  Saved: {path}")
+    except OSError as exc:
+        print(f"  ERROR writing {path}: {exc}", file=sys.stderr)
 
 
 # ============================================================
@@ -169,6 +246,13 @@ def main() -> int:
     print(f"  Elapsed: {elapsed:.1f}s")
     print()
 
+    # Warn on non-success status codes
+    if status is not None and status >= 400:
+        print(
+            f"  WARNING: HTTP {status} — page may be blocked or unavailable.",
+            file=sys.stderr,
+        )
+
     # ---- Metadata ----
     metadata = {
         "source_url": TARGET_URL,
@@ -182,48 +266,20 @@ def main() -> int:
 
     # ---- Save TXT ----
     if SAVE_TXT:
-        path = output_dir / safe_filename(TARGET_URL, "txt")
-        path.write_text(
-            f"URL: {TARGET_URL}\nFINAL_URL: {final_url}\nSTATUS: {status}\nTITLE: {title}\n\n{text_content}",
-            encoding="utf-8",
-        )
-        print(f"  Saved: {path}")
+        _save_text(output_dir, TARGET_URL, final_url, status, title, text_content)
 
     # ---- Save MD ----
     if SAVE_MD:
-        path = output_dir / safe_filename(TARGET_URL, "md")
-        md = [
-            f"# {title or TARGET_URL}",
-            "",
-            "| Key | Value |",
-            "|-----|-------|",
-            f"| Source URL | {TARGET_URL} |",
-            f"| Final URL | {final_url} |",
-            f"| Status | {status} |",
-            f"| Scraped at | {metadata['scraped_at']} |",
-            f"| Elapsed | {elapsed:.1f}s |",
-            "",
-            "## Content",
-            "",
-            text_content,
-        ]
-        path.write_text("\n".join(md), encoding="utf-8")
-        print(f"  Saved: {path}")
+        _save_markdown(output_dir, TARGET_URL, final_url, status, title,
+                       text_content, metadata, elapsed)
 
     # ---- Save HTML ----
     if SAVE_HTML:
-        path = output_dir / safe_filename(TARGET_URL, "html")
-        path.write_text(html_content, encoding="utf-8")
-        print(f"  Saved: {path}")
+        _save_html(output_dir, TARGET_URL, html_content)
 
     # ---- Save JSON ----
     if SAVE_JSON:
-        path = output_dir / safe_filename(TARGET_URL, "json")
-        payload: dict = {**metadata, "text": text_content}
-        path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-        print(f"  Saved: {path}")
+        _save_json(output_dir, TARGET_URL, text_content, metadata)
 
     print("\nDone.")
     return 0
